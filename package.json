@@ -1,15 +1,16 @@
 {
   "name": "@caliper-io/pkg-guard",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Open-source package CVE (OSV), license, and maintenance risk API over x402",
   "type": "module",
   "license": "MIT",
   "bin": {
-    "pkg-guard-mcp": "./mcp/index.mjs"
+    "pkg-guard-mcp": "bin/pkg-guard-mcp.mjs"
   },
   "files": [
     "src/",
     "mcp/",
+    "bin/",
     "wrangler.toml",
     "README.md",
     "LICENSE"
