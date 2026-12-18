@@ -150,14 +150,97 @@ function scorePackage(meta, vulns) {
   return { risk_score: Math.min(100, score), flags };
 }
 
+function openapiDoc(origin) {
+  return {
+    openapi: "3.1.0",
+    info: {
+      title: "pkg-guard",
+      version: "0.1.2",
+      description: "Open-source dependency CVE (OSV), license, and maintenance risk audit API over x402.",
+      "x-guidance": "Call GET /v1/audit/{ecosystem}/{package} (optional ?version=...) where ecosystem is npm, pypi, or crates. Returns OSV vulnerabilities, deprecation status, license, and deterministic risk score (0-100). Costs $0.005 USDC on Base.",
+      contact: { email: "caliper.io@proton.me" },
+    },
+    servers: [{ url: origin }],
+    paths: {
+      "/health": {
+        get: {
+          operationId: "health",
+          security: [],
+          summary: "Service health check",
+          responses: { "200": { description: "Healthy" } },
+        },
+      },
+      "/v1/audit/{ecosystem}/{package}": {
+        get: {
+          operationId: "auditPackage",
+          summary: "CVE (OSV), license, and maintenance risk audit for npm, PyPI, or crates.io packages",
+          tags: ["Security", "Dependencies"],
+          "x-payment-info": {
+            price: { mode: "fixed", currency: "USD", amount: "0.005000" },
+            protocols: [{ x402: {} }],
+          },
+          parameters: [
+            {
+              name: "ecosystem",
+              in: "path",
+              required: true,
+              description: "Package registry ecosystem.",
+              schema: { type: "string", enum: ["npm", "pypi", "crates"], example: "npm" },
+            },
+            {
+              name: "package",
+              in: "path",
+              required: true,
+              description: "Package name (e.g. lodash, requests, serde).",
+              schema: { type: "string", example: "lodash" },
+            },
+            {
+              name: "version",
+              in: "query",
+              required: false,
+              description: "Optional specific version to check against OSV.",
+              schema: { type: "string", example: "4.17.21" },
+            },
+          ],
+          responses: {
+            "200": {
+              description: "Package security and maintenance audit result",
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    properties: {
+                      ecosystem: { type: "string" },
+                      package: { type: "string" },
+                      audited_version: { type: "string" },
+                      license: { type: "string" },
+                      risk_score: { type: "integer" },
+                      flags: { type: "array", items: { type: "string" } },
+                      vulnerability_count: { type: "integer" },
+                      vulnerabilities: { type: "array", items: { type: "object" } },
+                    },
+                    required: ["ecosystem", "package", "risk_score", "flags", "vulnerabilities"],
+                  },
+                },
+              },
+            },
+            "402": { description: "Payment Required (x402)" },
+          },
+        },
+      },
+    },
+  };
+}
+
 function manifestDoc(origin, env) {
   return {
     service: "pkg-guard",
-    version: "0.1.0",
+    version: "0.1.2",
     protocol: "x402/v2",
     network: env.X402_NETWORK || "eip155:84532",
     price_usdc: "0.005",
     payTo: env.X402_PAY_TO || null,
+    openapi: `${origin}/openapi.json`,
     disclaimer: "Aggregated public registry and OSV metadata provided as-is without warranty.",
     endpoints: [
       {
@@ -191,6 +274,23 @@ export default {
     if (pathname === "/health") {
       return jsonResp({ ok: true, service: "pkg-guard", network: env.X402_NETWORK || "eip155:84532" });
     }
+    if (pathname === "/openapi.json") {
+      return jsonResp(openapiDoc(origin));
+    }
+    if (pathname === "/.well-known/api-catalog") {
+      return new Response(
+        JSON.stringify({
+          linkset: [
+            {
+              anchor: origin,
+              "service-desc": [{ href: `${origin}/openapi.json`, type: "application/openapi+json" }],
+              status: [{ href: `${origin}/health`, type: "application/json" }],
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/linkset+json; charset=utf-8", "Access-Control-Allow-Origin": "*" } }
+      );
+    }
     if (pathname === "/" || pathname === "/.well-known/x402") {
       return jsonResp(manifestDoc(origin, env));
     }
@@ -201,14 +301,11 @@ export default {
       );
     }
 
-    const match = pathname.match(/^\/v1\/audit\/(npm|pypi|crates)\/(.+)$/);
+    const match = pathname.match(/^\/v1\/audit\/([^/]+)\/(.+)$/);
     if (match) {
-      const ecoKey = match[1];
+      const ecoKey = decodeURIComponent(match[1]).trim().toLowerCase();
       const pkgName = decodeURIComponent(match[2]).trim();
       const reqVersion = url.searchParams.get("version") || "";
-      if (!pkgName || pkgName.length > 150 || pkgName.includes("..")) {
-        return jsonResp({ error: "invalid_package_name" }, 400);
-      }
 
       return enforceX402(
         request,
@@ -219,6 +316,12 @@ export default {
           outputExample: { ecosystem: "npm", package: "lodash", risk_score: 0, flags: [], vulnerabilities: [] },
         },
         async () => {
+          if (!ECOSYSTEM_MAP[ecoKey]) {
+            return jsonResp({ error: "unsupported_ecosystem", supported: Object.keys(ECOSYSTEM_MAP) }, 400);
+          }
+          if (!pkgName || pkgName.length > 150 || pkgName.includes("..")) {
+            return jsonResp({ error: "invalid_package_name" }, 400);
+          }
           let meta;
           if (ecoKey === "npm") meta = await fetchNpmMeta(pkgName);
           else if (ecoKey === "pypi") meta = await fetchPypiMeta(pkgName);
