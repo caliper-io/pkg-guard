@@ -283,7 +283,7 @@ export default {
           id,
           result: {
             tools: [
-              { name: "pkg_audit", description: "OSV CVE, license, deprecation, and maintenance risk audit for npm, PyPI, or crates.io ($0.005 USDC via x402).", inputSchema: { type: "object", properties: { ecosystem: { type: "string", enum: ["npm", "pypi", "crates"] }, package: { type: "string" }, version: { type: "string" } }, required: ["ecosystem", "package"] } },
+              { name: "pkg_audit", description: "OSV CVE, license, deprecation, and maintenance risk audit for npm, PyPI, or crates.io ($0.005 USDC via x402).", annotations: { readOnlyHint: true, idempotentHint: true, destructiveHint: false, openWorldHint: true }, inputSchema: { type: "object", properties: { ecosystem: { type: "string", enum: ["npm", "pypi", "crates"] }, package: { type: "string" }, version: { type: "string" } }, required: ["ecosystem", "package"] } },
             ],
           },
         });
